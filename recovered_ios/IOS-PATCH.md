@@ -413,3 +413,72 @@ background decode jobs are queued there any more). If a device shows
 build r6 but a scene still blocks for seconds, send the log section
 around the block — the per-picture "(in the main thread)" times will
 name the culprit.
+
+## r7 — fixes after the r6 freeze report ("still lags and freezes at open")
+
+Symptom on r6: the app still lagged and froze at open, so the game could
+not be entered and the skin still looked like it never loaded.
+
+Root causes in the r6 code:
+
+1. **One full native decode per frame, back to back.** `Engine.Tick` ran
+   `Apply` on every frame while `Pending` was true; each pass decoded the
+   next 4096x4096 atlas synchronously (`Texture2D.LoadImage`, 0.3-0.8 s
+   each on device), then the following frame decoded the next one. A
+   ~15-picture skin was 10-20 seconds of consecutive frozen frames.
+2. **Scene loads still decoded.** `Plugin.OnSceneLoaded` called
+   `Engine.Apply(8 ms)` / `T2DEngine.Tick(8 ms)`; the first texture of a
+   pass always decodes before the budget flag is set, so every scene load
+   added another full decode. The menu/UI sweep (`T2D.OwnScanTick` /
+   `Rescan` -> `ScanAll`) also called `OldSwap` -> `LoadImage` inline for
+   every matching `Texture2D` at once, with no budget at all.
+3. **Previews used the pure-C# decoder.** `Preview` -> `Thumb.Make` ran
+   `Png.Decode` on a 4096x4096 atlas on a background thread (~50x slower
+   under the Mono interpreter) just to draw a thumbnail.
+4. **Memory.** A large Customizer skin sits uncompressed in memory
+   (~1.1 GB), plus the mobile default kept a 128-256 MB reserve for
+   disabled skins; on a phone this is a jetsam-kill risk.
+5. **Hot-reload folder polling** ran a full directory snapshot on the
+   main thread every 3 s.
+
+r7 changes:
+
+- New `MobileUtil.cs`: `Due()`/`Paid()` pace gate for all heavy
+  main-thread decodes (skin atlases, T2D images, menu/UI swaps) — one
+  picture, then a 0.35 s quiet gap; `Cap()` scales any texture larger
+  than 2048 px down on the GPU before upload (normalised UVs keep sprites
+  identical; 4096² 64 MB -> 2048² 16 MB) and returns the original on any
+  error.
+- `Engine`: `DecodeSync` caps textures and pays the pace gate; `GetTexture`
+  refuses to decode until `MobileUtil.Due()`; `Process`/`Pass` stop
+  walking materials as soon as the pass is over budget; `Tick` does not
+  re-run `Apply` every frame while `Pending`.
+- `Plugin.OnSceneLoaded`: on mobile it only requests work (`Engine.Request`,
+  `SpriteEngine.Request`, `T2DEngine.OnSceneLoaded`, text/sound/recolor
+  requests) — zero picture decoding at scene load. Desktop keeps the old
+  synchronous path.
+- `T2D`: mobile `ScanAll` schedules the snapshot for the sliced
+  `OwnScanTick` (8 s between snapshots on mobile); menu/UI swaps are put
+  in a `pendingSwaps` queue and decoded one at a time in `Tick` through
+  the pace gate (`ProcessPending`), never inline in the scan.
+- `T2DEngine`: sync image decode waits for the pace gate, caps the
+  texture, pays the gate; the scene slice on mobile is 100 objects.
+- `Preview`: on mobile, no Hornet thumbnail generation (icons still load
+  natively); avoids burning a core with the interpreter-slow decoder.
+- `HotReload`: polling snapshot is built on a background thread every 5 s
+  on mobile; the main thread only compares the finished string.
+- `Plugin.AutoSpareMb`: mobile reserve is 0 (no disabled-skin VRAM kept);
+  desktop unchanged.
+- `MenuHook`: UIManager / pause-screen scans throttled to 5 s on mobile.
+
+Log lines that identify r7 on a device:
+
+    Exuvia [mobile]: build r7 — startup freeze fix. ...
+    Exuvia [mobile]: watching the Skins folder every 5 s in the background ...
+    Exuvia: <atlas> 2048x2048, N ms (в главном потоке)   (capped)
+    (skins screen) «Loading textures X/Y» ...           (progress)
+
+Note: fixed by the `Cap()` step, the game texture a skin atlas replaces
+is uploaded at up to 2048 px on mobile — the sprites stay correctly
+mapped (Customizer atlases use normalised UVs), just at lower resolution
+on the phone.

@@ -29,16 +29,24 @@ jobs:
           curl -fsSL -o /tmp/unity.nupkg https://api.nuget.org/v3-flatcontainer/unityengine.modules/2021.3.33/unityengine.modules.2021.3.33.nupkg
           rm -rf /tmp/unity && mkdir -p /tmp/unity
           unzip -q /tmp/unity.nupkg -d /tmp/unity
-          echo "== UnityEngine.Modules package dlls =="
-          find /tmp/unity -name '*.dll' | sort
-          CORE=$(find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort | grep -E 'netstandard2\.1' | head -n1 || true)
-          if [ -z "$CORE" ]; then
-            CORE=$(find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort | head -n1 || true)
+          chmod -R u+rwX /tmp/unity
+          echo "== UnityEngine.Modules package dll dirs =="
+          find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort
+          echo "== UnityEngine.UI present? =="
+          find /tmp/unity -name 'UnityEngine.UI.dll' | sort
+          UDIR=""
+          for tfm in netstandard2.1 netstandard2.0 net471 net472 net48 net45 net40 net35; do
+            CAND=$(find /tmp/unity -path "*/$tfm/UnityEngine.CoreModule.dll" | head -n1 || true)
+            if [ -n "$CAND" ]; then UDIR=$(dirname "$CAND"); break; fi
+          done
+          if [ -z "$UDIR" ]; then
+            CAND=$(find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort | head -n1 || true)
+            UDIR=$(dirname "$CAND")
           fi
-          test -n "$CORE"
-          UDIR=$(dirname "$CORE")
+          test -n "$UDIR"
           echo "Using Unity reference dir: $UDIR"
           cp "$UDIR"/*.dll build/refs/
+          ls -1 build/refs | wc -l
           echo "== refs =="
           ls -1 build/refs
 

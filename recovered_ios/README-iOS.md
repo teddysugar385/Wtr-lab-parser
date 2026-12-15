@@ -1,13 +1,57 @@
-# Exuvia 1.1.3 for iOS (BepInEx 5) - build r6
+# Exuvia 1.1.3 for iOS (BepInEx 5) - build r7
 
 In-game skin switcher for Silksong, adapted for iOS BepInEx loaders.
 This build is the recovered Exuvia source, recompiled with the iOS
 compatibility patch on top of the mobile unlock.
 
-**r6 fixes the two things you reported in r5: the app freezing at open
+## What r7 fixes (this build)
+
+r6 made skin pictures decode with Unity's native decoder, but still one
+whole 4096x4096 atlas per frame on the main thread, and the per-scene
+texture sweep decoded every menu/UI texture inline right after each scene
+load. On an iPhone that is a chain of 0.3-1 s frozen frames back to back,
+so the app still looked frozen at open and the skin still seemed never to
+load.
+
+r7 changes:
+
+1. **One paced picture stream.** Every heavy main-thread decode (skin
+   atlases, T2D images, menu/UI swaps) goes through one gate (`MobileUtil`):
+   after one picture the mod stays quiet for ~0.35 s and lets the game run
+   frames in between. The skins screen still shows «Loading textures X/Y».
+2. **Scene loads do no picture work on mobile.** They only request the
+   work; the paced per-frame ticks apply textures as they become ready.
+3. **Menu/UI texture folder (`Texture2D`) swaps are queued.** The scene
+   sweep never calls `LoadImage` inline anymore; queued swaps decode one
+   at a time with the same pause.
+4. **No slow preview decode on iPhone.** Skins without an icon simply show
+   no preview on mobile; the Hornet thumbnail generator (the mod's own
+   pure-C# PNG decoder, ~50x slower without a JIT) no longer runs there.
+5. **4x less memory.** Skin textures larger than 2048 px are scaled down on
+   the GPU when they are uploaded (Customizer atlases use normalised UVs,
+   so every sprite maps identically). A 4096x4096 atlas drops from 64 MB to
+   16 MB; a ~1.1 GB skin becomes ~0.3 GB. The video-memory reserve for
+   recently disabled skins is 0 on mobile.
+6. **Hot-reload polling runs in the background.** No more folder scans on
+   the main thread every 3 s.
+
+Log lines that identify r7 on a device:
+
+    Exuvia [mobile]: build r7 — startup freeze fix. ...
+    Exuvia [mobile]: watching the Skins folder every 5 s in the background ...
+    Exuvia: <atlas name> 2048x2048, <N> ms (в главном потоке)   <- capped size
+    (skins screen) «Loading textures X/Y» ...                   <- progress
+
+If it still freezes, send `LogOutput.log` from game start to the first
+minute. The per-picture "(в главном потоке)" lines show how long one
+decode takes on your device, and `Exuvia [mobile]: tick part ...` lines
+name any subsystem that throws.
+
+## What r6 fixed (previous build)
+
+**r6 fixed the two things reported in r5: the app freezing at open
 (and needing the mod deleted to start), and the skin never actually
-loading. Both had the same true root cause, and this time it is proven
-from your own r4 log - see below.**
+loading. Both had the same true root cause, proven from the r4 log.**
 
 ## What was actually wrong (root causes, from your logs)
 
@@ -77,21 +121,21 @@ another in the background. Two numbers in that log explain everything:
 
        <app container>/Documents/BepInEx/plugins/Exuvia.dll
 
-2. Start the game. `LogOutput.log` must show the r6 marker:
+2. Start the game. `LogOutput.log` must show the r7 marker:
 
-       Exuvia [mobile]: build r6 — the two real blockers found in your log. ...
+       Exuvia [mobile]: build r7 — startup freeze fix. ...
 
-   If you still see "build r5" (or older), the old DLL is still installed.
+   If you still see "build r6" (or older), the old DLL is still installed.
 
-## What to expect on the first r6 launch
+## What to expect on the first r7 launch
 
 - The app opens normally even though your skin is still enabled from
   before (its state persists in the config).
-- The skin's pictures decode natively within the first seconds; the
-  skin appears on its own - no need to re-enable it.
+- The game stays interactive while the skin's pictures decode natively in
+  the background of the paced ticks; the skin fills in within a short
+  while instead of freezing the app.
 - If you enable another skin from pause menu -> «Skins», watch the
-  info line: «Loading textures X/Y» counts up, then the skin
-  pops in.
+  info line: «Loading textures X/Y» counts up, then the skin pops in.
 - Pause menu -> «Skins» (between Options and Save & Quit), or main menu ->
   «Skins» (above Quit). Tap a pack row to enable/disable it, Back to
   return, drag the list to scroll.
