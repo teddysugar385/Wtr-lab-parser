@@ -122,6 +122,10 @@ internal static class Program
 		string stubsDir = args[1];
 		string propsPath = args[2];
 		Module = AssemblyDefinition.ReadAssembly(input, new ReaderParameters { ReadSymbols = false, InMemory = true }).MainModule;
+		foreach (AssemblyNameReference ar in Module.AssemblyReferences)
+		{
+			Console.WriteLine("[StubGen] ref " + ar.Name + " v" + ar.Version);
+		}
 
 		ScanFieldUsage();
 		foreach (TypeReference tr in Module.GetTypeReferences())

@@ -46,6 +46,16 @@ jobs:
           test -n "$UDIR"
           echo "Using Unity reference dir: $UDIR"
           cp "$UDIR"/*.dll build/refs/
+
+          # UnityEngine.UI (uGUI) reference assembly is not part of UnityEngine.Modules
+          curl -fsSL -o /tmp/unityui.nupkg https://api.nuget.org/v3-flatcontainer/unity3d.unityengine.ui/2018.3.5.1/unity3d.unityengine.ui.2018.3.5.1.nupkg
+          rm -rf /tmp/unityui && mkdir -p /tmp/unityui
+          unzip -q /tmp/unityui.nupkg -d /tmp/unityui
+          chmod -R u+rwX /tmp/unityui
+          UI=$(find /tmp/unityui -name 'UnityEngine.UI.dll' | sort | head -n1 || true)
+          echo "UnityEngine.UI reference: $UI"
+          test -n "$UI"
+          cp "$UI" build/refs/UnityEngine.UI.dll
           ls -1 build/refs | wc -l
           echo "== refs =="
           ls -1 build/refs
