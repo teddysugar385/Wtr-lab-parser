@@ -1086,17 +1086,7 @@ internal static class Engine
 				texture2D = value.Tex;
 			}
 		}
-		if (fast)
-		{
-			fastSkipped++;
-			later = true;
-			return texture2D;
-		}
 		if (loading.ContainsKey(path) || (Background && !backgroundBroken && StartLoad(path, length, ticks, origName, template)))
-		{
-			later = true;
-			return texture2D;
-		}
 		{
 			later = true;
 			return texture2D;

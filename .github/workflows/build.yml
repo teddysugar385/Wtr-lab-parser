@@ -105,9 +105,9 @@ jobs:
           ls -l out/Exuvia.dll
           python3 - <<'PY'
           data = open('out/Exuvia.dll', 'rb').read()
-          assert 'build r8'.encode('utf-16le') in data, 'r8 marker missing from Exuvia.dll'
+          assert 'build r9'.encode('utf-16le') in data, 'r9 marker missing from Exuvia.dll'
           assert b'Exuvia' in data
-          print('r8 marker present, DLL size', len(data))
+          print('r9 marker present, DLL size', len(data))
           PY
           dotnet run --project tools/StubGen/StubGen.csproj -c Release -- --refs out/Exuvia.dll | tee /tmp/refs.txt
           grep -qx '0Harmony v2.9.0.0' /tmp/refs.txt
@@ -123,16 +123,16 @@ jobs:
           cp out/Exuvia.dll dist/package/BepInEx/plugins/Exuvia.dll
           cp recovered_ios/README-iOS.md dist/package/README-iOS.md
           cp recovered_ios/IOS-PATCH.md dist/package/IOS-PATCH.md
-          (cd dist/package && zip -qr ../Exuvia-iOS-r8.zip .)
-          ls -l dist/Exuvia-iOS-r8.zip
+          (cd dist/package && zip -qr ../Exuvia-iOS-r9.zip .)
+          ls -l dist/Exuvia-iOS-r9.zip
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Exuvia-iOS-r8
+          name: Exuvia-iOS-r9
           path: |
             out/Exuvia.dll
-            dist/Exuvia-iOS-r8.zip
+            dist/Exuvia-iOS-r9.zip
 
   release:
     needs: build
@@ -141,7 +141,7 @@ jobs:
       - name: Download package
         uses: actions/download-artifact@v4
         with:
-          name: Exuvia-iOS-r8
+          name: Exuvia-iOS-r9
           path: dist
 
       - name: Create or update GitHub release
@@ -150,26 +150,28 @@ jobs:
         run: |
           set -euo pipefail
           ls -lR dist
-          ZIP=$(find dist -name 'Exuvia-iOS-r8.zip' | head -n1)
+          ZIP=$(find dist -name 'Exuvia-iOS-r9.zip' | head -n1)
           test -n "$ZIP"
-          TAG="v1.1.3-ios-r8"
+          TAG="v1.1.3-ios-r9"
           NOTES=$(cat <<'EOF'
-          Exuvia 1.1.3 for iOS BepInEx 5 — build r8.
+          Exuvia 1.1.3 for iOS BepInEx 5 — build r9.
 
-          Fixes Hornet reverting to vanilla during actions (basic attack, crest swaps):
-          - The game creates sprite collections lazily while playing; on iPhone the mod
-            cannot hook Unity's material setters, so those collections were never skinned.
-          - A cheap paced sweep (4x per second, 2 ms, memory-only) re-applies the skin to
-            any collection that appeared or was reset.
+          Fixes the r8 regression: the skin showed the normal Hornet look even with a
+          skin enabled. An r8 edit left a stray block in Engine.GetTexture that always
+          returned "later" before the decode step, so no skin picture was ever decoded.
+
+          r9 removes it and keeps the r8 safety sweep (4x per second, 2 ms, memory-only)
+          that re-applies the skin to sprite collections the game creates or resets while
+          playing (basic attack, crest swaps, weapon atlases).
 
           r7 fixes stay: paced decodes, no picture work at scene load, queued menu texture
           swaps, no slow previews, 2048 px texture cap, background folder polling.
 
-          Install: replace the old DLL with BepInEx/plugins/Exuvia.dll (inside the zip). Log must show "Exuvia [mobile]: build r8".
+          Install: replace the old DLL with BepInEx/plugins/Exuvia.dll (inside the zip). Log must show "Exuvia [mobile]: build r9".
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY" --title "Exuvia iOS r8 (1.1.3)" --notes "$NOTES"
+            gh release create "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY" --title "Exuvia iOS r9 (1.1.3)" --notes "$NOTES"
           fi

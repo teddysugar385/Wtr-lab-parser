@@ -530,3 +530,43 @@ Log lines that identify r8 on a device:
 
     Exuvia [mobile]: build r8 — skin drops out mid-action fix. ...
     Exuvia: скин возвращён на место: текстур N, M мс
+
+## r9 — fixes the r8 regression ("the skin does nothing, normal Hornet shown")
+
+Symptom on r8: the skin was enabled and the skins menu worked, but the
+game always showed the normal Hornet look. The r8 device log contained
+no `Exuvia: <atlas> ...` / `Exuvia: применено ...` lines at all (only
+the menu/UI texture lines), i.e. `Engine` never decoded or applied a
+single skin picture.
+
+Root cause: an editing slip while adding the r8 `fast` branch to
+`Engine.GetTexture` left a stray, unconditional block right after the
+`StartLoad` check:
+
+    (... StartLoad(...)))
+    {
+        later = true;
+        return texture2D;
+    }
+    {
+        later = true;
+        return texture2D;   // <- stray block: always "not ready yet"
+    }
+    if (ctx.OutOfBudget) ...
+
+Every lookup returned `later = true` before reaching `DecodeSync`, so no
+picture was ever decoded (and no `применено`/`расшифровано` line ever
+printed). A dead duplicate `if (fast)` block below the cache lookup was
+left by the same edit.
+
+r9 changes (`Engine.cs`): both stray blocks are removed; `GetTexture`
+is back to the r7 flow with the single r8 `fast` branch in front. The r8
+safety sweep is unchanged and still memory-only: four times a second,
+2 ms budget, cached collection list, no disk access or decoding.
+
+Log lines that identify r9 on a device:
+
+    Exuvia [mobile]: build r9 — fixes the r8 regression ...
+    Exuvia: <atlas> 2048x2048, N ms (в главном потоке)   (decoding is back)
+    Exuvia: применено N, возвращено M, расшифровано PNG K ...
+    Exuvia: скин возвращён на место: текстур N, M мс

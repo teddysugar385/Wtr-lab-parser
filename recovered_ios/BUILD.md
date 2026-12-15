@@ -3,7 +3,7 @@
 This project builds `Exuvia.dll` from source on GitHub Actions, with **no
 game assemblies needed on your machine**. The workflow is
 `.github/workflows/build.yml`; every push to `main` builds the DLL and
-attaches it to the release `v1.1.3-ios-r8`.
+attaches it to the release `v1.1.3-ios-r9`.
 
 ## How it builds without the game's DLLs
 
