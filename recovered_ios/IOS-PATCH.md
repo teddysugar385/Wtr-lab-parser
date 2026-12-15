@@ -570,3 +570,26 @@ Log lines that identify r9 on a device:
     Exuvia: <atlas> 2048x2048, N ms (в главном потоке)   (decoding is back)
     Exuvia: применено N, возвращено M, расшифровано PNG K ...
     Exuvia: скин возвращён на место: текстур N, M мс
+
+## r10 — tighter sweep after r9
+
+r10 carries the r9 fix (the stray block is gone) and tunes the r8
+safety sweep:
+
+- `SweepEvery` 0.25 s -> 0.1 s: a collection the game creates or resets
+  for an attack gets the skin back within ~0.1 s instead of ~0.25 s.
+- `ListEvery` 0.5 s -> 0.25 s: the cached collection list is refreshed
+  more often, so a new collection is noticed sooner.
+- `GetTexture` in `fast` mode now returns immediately for a cache entry
+  that already `Failed`: before, such a picture set `ctx.Pending` on
+  every sweep, which made the mod run a full paced pass every 0.35 s
+  forever.
+
+Cost on device is unchanged in order: a few dictionary lookups per
+collection inside a 2 ms budget, ten times a second (at most 20 ms/s),
+no disk I/O, no decoding, no texture allocations.
+
+Log lines that identify r10 on a device:
+
+    Exuvia [mobile]: build r10 — fixes the r8 regression ...
+    Exuvia: скин возвращён на место: текстур N, M мс   (sweep re-applies)

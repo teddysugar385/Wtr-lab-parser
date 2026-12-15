@@ -1,10 +1,21 @@
-# Exuvia 1.1.3 for iOS (BepInEx 5) - build r9
+# Exuvia 1.1.3 for iOS (BepInEx 5) - build r10
 
 In-game skin switcher for Silksong, adapted for iOS BepInEx loaders.
 This build is the recovered Exuvia source, recompiled with the iOS
 compatibility patch on top of the mobile unlock.
 
-## What r9 fixes (this build)
+## What r10 changes (this build)
+
+r10 keeps the r9 fix (below) and tightens the r8 safety sweep:
+
+- the sweep runs **ten times a second** instead of four, so a collection the
+  game creates or resets for an attack gets the skin back within ~0.1 s;
+- the cached collection list is refreshed every 0.25 s (was 0.5 s);
+- a picture that already failed to decode no longer keeps the pass pending
+  (before, such a picture made the mod re-run a full pass every 0.35 s
+  forever).
+
+## What r9 fixed (previous build)
 
 The r8 build broke the skin completely: Hornet showed her normal look
 even with a skin enabled, and the log had no `Exuvia: <atlas> ...` or
@@ -14,15 +25,15 @@ Cause: an editing slip in r8 left a stray, unconditional block in
 `Engine.GetTexture` right after the `StartLoad` check (`{ later = true;
 return texture2D; }`). Every lookup therefore returned "not ready yet"
 before reaching `DecodeSync`, so no skin picture was ever decoded or
-applied. r9 removes that block (and a dead duplicate `if (fast)` next to
+applied. r9 removed that block (and a dead duplicate `if (fast)` next to
 it); the texture lookup is back to the r7 flow with the r8 `fast` branch
 in front.
 
-The r8 safety sweep stays: four times a second, 2 ms budget, walking
-the cached collection list where the last sweep stopped, using **only
-pictures already in memory** (no disk access, no decoding). It puts the
-skin back on any collection that appeared or was reset while playing
-(basic attack, crest swaps, weapon atlases). The log shows it as:
+The r8 safety sweep stays: walking the cached collection list where the
+last sweep stopped, using **only pictures already in memory** (no disk
+access, no decoding). It puts the skin back on any collection that
+appeared or was reset while playing (basic attack, crest swaps, weapon
+atlases). The log shows it as:
 
     Exuvia: скин возвращён на место: текстур N, M мс
 
@@ -173,13 +184,14 @@ another in the background. Two numbers in that log explain everything:
 
        <app container>/Documents/BepInEx/plugins/Exuvia.dll
 
-2. Start the game. `LogOutput.log` must show the r9 marker:
+2. Start the game. `LogOutput.log` must show the r10 marker:
 
-       Exuvia [mobile]: build r9 — fixes the r8 regression ...
+       Exuvia [mobile]: build r10 — fixes the r8 regression ...
 
-   If you still see "build r8" (or older), the old DLL is still installed.
+   If you still see "build r9" or "build r8" (or older), the old DLL is
+   still installed.
 
-## What to expect on the first r9 launch
+## What to expect on the first r10 launch
 
 - The app opens normally even though your skin is still enabled from
   before (its state persists in the config).
@@ -197,7 +209,7 @@ another in the background. Two numbers in that log explain everything:
 Send the `LogOutput.log` from game start to the first minute. The lines
 that matter now:
 
-    Exuvia [mobile]: build r9 — ...                        (build marker)
+    Exuvia [mobile]: build r10 — ...                       (build marker)
     Exuvia: <atlas name> 2048x2048, <N> ms (в главном потоке) (each skin picture, ~100-800 ms)
     Exuvia: применено N, возвращено M, расшифровано PNG K ...   (per apply pass)
     Exuvia: скин возвращён на место: текстур N, M мс             (r8/r9 safety sweep)

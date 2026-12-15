@@ -148,12 +148,12 @@ internal static class Engine
 	// its own "… Cln" collection, the crest swaps the weapon atlas, and so on), and
 	// those stayed vanilla until some unrelated event ran a pass - that is the
 	// "Hornet goes back to normal during the basic attack" report. A cheap paced
-	// sweep re-checks the loaded collections a few times a second using the
+	// sweep re-checks the loaded collections ten times a second using the
 	// pictures already in memory (no disk access, no decoding), so a new or reset
-	// material gets the skin within a fraction of a second.
-	private const float SweepEvery = 0.25f;
+	// material gets the skin back before the eye can follow it.
+	private const float SweepEvery = 0.1f;
 
-	private const float ListEvery = 0.5f;
+	private const float ListEvery = 0.25f;
 
 	private static float nextSweep;
 
@@ -1041,10 +1041,19 @@ internal static class Engine
 			// [iOS r8] the sweep only uses pictures that are already in memory: no disk
 			// access, no decoding, no allocations. Anything else is picked up by the
 			// next paced apply pass (which the caller requests via ctx.Pending).
-			if (cache.TryGetValue(path, out var cached) && cached.Tex != null)
+			if (cache.TryGetValue(path, out var cached))
 			{
-				cached.Used = Spare.Next();
-				return cached.Tex;
+				if (cached.Tex != null)
+				{
+					cached.Used = Spare.Next();
+					return cached.Tex;
+				}
+				if (cached.Failed)
+				{
+					// [iOS r10] a path that already failed to decode has nothing to wait
+					// for: without this the sweep would keep the pass pending forever
+					return null;
+				}
 			}
 			fastSkipped++;
 			later = true;
