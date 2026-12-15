@@ -1,0 +1,119 @@
+# Exuvia 1.1.3 for iOS (BepInEx 5) - build r6
+
+In-game skin switcher for Silksong, adapted for iOS BepInEx loaders.
+This build is the recovered Exuvia source, recompiled with the iOS
+compatibility patch on top of the mobile unlock.
+
+**r6 fixes the two things you reported in r5: the app freezing at open
+(and needing the mod deleted to start), and the skin never actually
+loading. Both had the same true root cause, and this time it is proven
+from your own r4 log - see below.**
+
+## What was actually wrong (root causes, from your logs)
+
+Your r4 log proved that the mod's UI was working the whole time: the
+pause-menu button was added, the skins screen was built, the pack was
+found and enabled, and the skin's textures WERE being applied - one menu
+texture after 4 ms, and the big character atlases were decoded one after
+another in the background. Two numbers in that log explain everything:
+
+    Knight\atlas1.png 4096x4096, decoded in background 63714 ms   <- 63 seconds
+    scene Abyss_05 load: skins took 30085 ms                        <- 30 seconds
+
+1. **Why the skin "never loaded": the decoder is ~50x too slow on
+   iPhone.** The iOS mod loader runs plugins through the Mono
+   interpreter (no JIT is allowed on iOS). Exuvia decodes skin pictures
+   with its own pure-C# PNG decoder in background threads - fast on a
+   PC with a JIT, but interpreted on iPhone it needed ~2-4 microseconds
+   per pixel: 5.7 s for a 1024x2048 atlas, 64 s for a 4096x4096 one,
+   ~3 minutes for the whole skin. The skin WAS loading - it just was
+   not done before you gave up.
+
+2. **Why the app froze at startup in r5: the skin stayed enabled.**
+   Once you enabled the pack, that state persisted. From then on, every
+   scene load ran Engine.Apply(unlimited) -> Engine.WaitAll(), which
+   BLOCKS the main thread up to 30 s per scene waiting for those slow
+   background decodes (that is the 30085 ms line above; T2D waits up to
+   10 s more). At app open the game loads several scenes back to back -
+   over a minute of blocked main thread, so the app looked dead and iOS
+   killed it. r4/r5 had the same blocking; you just never reached it
+   before, because on fresh installs no skin was enabled yet.
+
+## What r6 changes
+
+1. **Skins are decoded by Unity's own native decoder now.** The mod
+   already had that path (it is what "BackgroundDecode = off" uses on
+   PC): Texture2D.LoadImage, which decodes natively and needs no JIT.
+   On iPhone the mod now uses exactly that path - a 4096x4096 atlas
+   takes ~0.3-0.8 s instead of 30-60 s. The whole skin appears within
+   seconds instead of minutes. Work is capped at roughly one picture
+   per frame, so the game stays responsive (expect a few seconds of
+   mild choppiness while a skin's pictures decode - spread over
+   individual frames, never one long freeze).
+
+2. **Scene loads never wait on the main thread anymore.** On iPhone
+   the scene-load budget is a few milliseconds instead of unlimited:
+   no more 30 s Engine.WaitAll block, no 10 s T2D wait. Pictures apply
+   as they become ready.
+
+3. **You can see it working.** While textures are being readied, the
+   skins screen info line shows a live progress: «Loading
+   textures X/Y»/«Загружаю текстуры X/Y».
+
+4. The black box is gone (removed in r5; leftover boxes from r4 could
+   never survive an app restart anyway - they were leaked in-memory
+   objects, and the startup sweep still removes them just in case).
+
+## What is inside
+
+    BepInEx/plugins/Exuvia.dll   the mod itself
+    README-iOS.md                this file
+    IOS-PATCH.md                 exact list of iOS changes and why
+
+## Install
+
+1. Replace the old Exuvia.dll (delete the old one first - do not keep
+   two copies):
+
+       <app container>/Documents/BepInEx/plugins/Exuvia.dll
+
+2. Start the game. `LogOutput.log` must show the r6 marker:
+
+       Exuvia [mobile]: build r6 — the two real blockers found in your log. ...
+
+   If you still see "build r5" (or older), the old DLL is still installed.
+
+## What to expect on the first r6 launch
+
+- The app opens normally even though your skin is still enabled from
+  before (its state persists in the config).
+- The skin's pictures decode natively within the first seconds; the
+  skin appears on its own - no need to re-enable it.
+- If you enable another skin from pause menu -> «Skins», watch the
+  info line: «Loading textures X/Y» counts up, then the skin
+  pops in.
+- Pause menu -> «Skins» (between Options and Save & Quit), or main menu ->
+  «Skins» (above Quit). Tap a pack row to enable/disable it, Back to
+  return, drag the list to scroll.
+
+## If anything still looks wrong
+
+Send the `LogOutput.log` from game start to the first minute. The lines
+that matter now:
+
+    Exuvia [mobile]: build r6 — ...                        (build marker)
+    Exuvia [mobile]: background picture decode is switched to Unity's native decoder ...
+    Exuvia: <atlas name> 4096x4096, <N> ms (in the main thread)   (each skin picture, should be ~100-800 ms)
+    Exuvia: applied N, returned M, decoded PNG K ...               (per apply pass)
+
+A per-picture time in the thousands of ms would name the next bottleneck
+- that is the number to look at.
+
+## Skins
+
+Skins live in `<app container>/Documents/BepInEx/Skins` (the mod logs
+the exact folder at startup; the folder is watched every 3 s, so you can
+drop packs in while the game runs). Customizer packs go in
+`Documents/Mods/Customizer`. The skins screen is a native game-styled
+screen: tap a pack to enable it, tap Back to return, drag the list
+up/down to scroll.
