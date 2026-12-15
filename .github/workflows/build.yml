@@ -109,7 +109,12 @@ jobs:
           assert b'Exuvia' in data
           print('r7 marker present, DLL size', len(data))
           PY
-          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- --refs out/Exuvia.dll
+          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- --refs out/Exuvia.dll | tee /tmp/refs.txt
+          grep -qx '0Harmony v2.9.0.0' /tmp/refs.txt
+          grep -qx 'BepInEx v5.4.23.2' /tmp/refs.txt
+          grep -qx 'Newtonsoft.Json v13.0.0.0' /tmp/refs.txt
+          grep -qx 'UnityEngine.UI v1.0.0.0' /tmp/refs.txt
+          echo "assembly reference versions match the original Exuvia 1.1.3"
 
       - name: Package release
         run: |
