@@ -1139,7 +1139,7 @@ internal static class T2D
                 }
                 PendingSwap item = pendingSwaps[0];
                 pendingSwaps.RemoveAt(0);
-                if (item.Backup != null && item.Backup.Tex != null && item.HasRec)
+                if (item.Backup != null && item.Backup.Tex != null && item.HasRec && Wanted(item.Backup, item.Rec.Path))
                 {
                         OldSwap(item.Backup, item.Rec.Path, item.Rec.Len, item.Rec.Ticks);
                         MobileUtil.Paid(0.2f);
@@ -1334,6 +1334,7 @@ internal static class T2D
         private static void BuildOwn()
         {
                 Stopwatch stopwatch = Stopwatch.StartNew();
+                pendingSwaps.Clear();
                 Dictionary<string, FileRec> dictionary = new Dictionary<string, FileRec>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<string, int[]> sizes = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
                 try

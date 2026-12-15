@@ -460,9 +460,12 @@ r7 changes:
 - `T2D`: mobile `ScanAll` schedules the snapshot for the sliced
   `OwnScanTick` (8 s between snapshots on mobile); menu/UI swaps are put
   in a `pendingSwaps` queue and decoded one at a time in `Tick` through
-  the pace gate (`ProcessPending`), never inline in the scan.
-- `T2DEngine`: sync image decode waits for the pace gate, caps the
-  texture, pays the gate; the scene slice on mobile is 100 objects.
+  the pace gate (`ProcessPending`), never inline in the scan. The queue
+  is dropped when the pack list is rebuilt and entries are only applied
+  while the texture is still the wanted one.
+- `T2DEngine`: sync image decode waits for the pace gate and pays the gate
+  (T2D images are not resized — their rects use the image's own size); the
+  scene slice on mobile is 100 objects.
 - `Preview`: on mobile, no Hornet thumbnail generation (icons still load
   natively); avoids burning a core with the interpreter-slow decoder.
 - `HotReload`: polling snapshot is built on a background thread every 5 s

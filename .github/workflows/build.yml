@@ -94,6 +94,8 @@ jobs:
           dotnet run --project tools/StubGen/StubGen.csproj -c Release -- build/orig/Exuvia.orig.dll build/stubs build/GameStubs.props | tee /tmp/stubgen.log
           echo "== original Exuvia assembly references =="
           grep '\[StubGen\] ref' /tmp/stubgen.log || true
+          echo "== key versions =="
+          grep -E '\[StubGen\] ref (BepInEx|0Harmony|Newtonsoft)' /tmp/stubgen.log || true
 
       - name: Build Exuvia.dll
         run: |
@@ -101,7 +103,12 @@ jobs:
           dotnet build build/Exuvia.csproj -c Release -v:minimal
           test -f out/Exuvia.dll
           ls -l out/Exuvia.dll
-          grep -a -o "build r7" out/Exuvia.dll | head -n1
+          python3 - <<'PY'
+          data = open('out/Exuvia.dll', 'rb').read()
+          assert 'build r7'.encode('utf-16le') in data, 'r7 marker missing from Exuvia.dll'
+          assert b'Exuvia' in data
+          print('r7 marker present, DLL size', len(data))
+          PY
 
       - name: Package release
         run: |

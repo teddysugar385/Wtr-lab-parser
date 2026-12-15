@@ -27,11 +27,11 @@ r7 changes:
 4. **No slow preview decode on iPhone.** Skins without an icon simply show
    no preview on mobile; the Hornet thumbnail generator (the mod's own
    pure-C# PNG decoder, ~50x slower without a JIT) no longer runs there.
-5. **4x less memory.** Skin textures larger than 2048 px are scaled down on
-   the GPU when they are uploaded (Customizer atlases use normalised UVs,
-   so every sprite maps identically). A 4096x4096 atlas drops from 64 MB to
-   16 MB; a ~1.1 GB skin becomes ~0.3 GB. The video-memory reserve for
-   recently disabled skins is 0 on mobile.
+5. **4x less memory for skin atlases.** Customizer atlases larger than
+   2048 px are scaled down on the GPU when they are uploaded (atlases use
+   normalised UVs, so every sprite maps identically). A 4096x4096 atlas
+   drops from 64 MB to 16 MB; a ~1.1 GB skin becomes ~0.3 GB. The
+   video-memory reserve for recently disabled skins is 0 on mobile.
 6. **Hot-reload polling runs in the background.** No more folder scans on
    the main thread every 3 s.
 

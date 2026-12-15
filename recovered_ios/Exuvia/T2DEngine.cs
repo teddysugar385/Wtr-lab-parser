@@ -718,7 +718,8 @@ internal static class T2DEngine
                         }
                         if (Plugin.Mobile)
                         {
-                                texture2D = MobileUtil.Cap(texture2D);
+                                // [iOS r7] pace the decode; T2D images are not resized here
+                                // (their rects use the image's own size, unlike tk2d atlases)
                                 MobileUtil.Paid();
                         }
                         texture2D.name = "Exuvia T2D " + file.Key;
