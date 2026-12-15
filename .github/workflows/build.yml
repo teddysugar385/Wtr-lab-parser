@@ -132,7 +132,7 @@ jobs:
           name: Exuvia-iOS-r8
           path: |
             out/Exuvia.dll
-            dist/Exuvia-iOS-r7.zip
+            dist/Exuvia-iOS-r8.zip
 
   release:
     needs: build
