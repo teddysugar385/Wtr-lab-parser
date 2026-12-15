@@ -485,3 +485,48 @@ Note: fixed by the `Cap()` step, the game texture a skin atlas replaces
 is uploaded at up to 2048 px on mobile — the sprites stay correctly
 mapped (Customizer atlases use normalised UVs), just at lower resolution
 on the phone.
+
+## r8 — fixes after the "Hornet turns vanilla during a basic attack" report
+
+Symptom on r7: the skin works, but a basic attack shows Hornet in the
+vanilla skin for the duration of the attack and the skin returns when the
+attack ends.
+
+Root cause: on iPhone there are no hook points for Unity's own setters, so
+`T2D.EnableOwn` / `T2DEngine.Patch` skip their Harmony patches entirely and
+`Engine` (tk2d atlases) was never hook-based at all. Everything therefore
+depends on *apply passes*, and a pass only ran when something requested one
+(`Engine.Request` — startup, scene load, enabling a skin, hot reload).
+The game builds sprite collections lazily while playing; the r7 log shows
+them arriving one by one (`Tools Cln`, `Hornet Cloakless Cln`,
+`Hornet CrestWeapon Scythe/Dagger/Drill Lance/Shaman … Cln`). Every such
+collection (and every material the game resets to vanilla, e.g. when an
+attack swaps in its own collection) stayed vanilla until an unrelated pass
+happened to run — which is exactly "vanilla during the attack, skinned
+again after it".
+
+r8 changes (all in `Engine.cs`):
+
+- `Pass` is split; the collection walk moved to `ProcessCollection`.
+- `Collections()` caches `Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()`
+  for 0.5 s, so the sweep never does a scene query per frame.
+- New safety sweep: `Engine.Tick` runs `ApplySweep()` whenever no full pass
+  is due, at most every 0.25 s, with a 2 ms budget, resuming at `sweepAt`
+  (so large scenes are covered over several sweeps). It only *re-applies*
+  pictures that are already in the cache — `GetTexture` short-circuits in
+  `fast` mode and never reads a file, decodes or allocates; a picture that
+  is not in memory yet just marks the pass pending for the paced apply.
+- The sweep retargets materials the game reset: `Process`/`Put` already key
+  on the material instance and re-apply when `material.mainTexture` is no
+  longer ours; on mobile `Put` now always re-checks the live value.
+- Log line (throttled to once per 5 s):
+  `Exuvia: скин возвращён на место: текстур N, M мс`.
+
+Cost on device: a dictionary lookup per material of the collections visited
+in a 2 ms slice, four times a second — no disk I/O, no decoding, no
+allocations beyond the reused cursors.
+
+Log lines that identify r8 on a device:
+
+    Exuvia [mobile]: build r8 — skin drops out mid-action fix. ...
+    Exuvia: скин возвращён на место: текстур N, M мс

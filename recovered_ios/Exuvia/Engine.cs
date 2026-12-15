@@ -142,6 +142,33 @@ internal static class Engine
 
 	private static int pass;
 
+	// [iOS r8] On iPhone the Unity setters (Material.mainTexture and friends) have no
+	// hook points, so the mod never learns about a material the game touches on its
+	// own. The game creates collections lazily while playing (an attack pulls in
+	// its own "… Cln" collection, the crest swaps the weapon atlas, and so on), and
+	// those stayed vanilla until some unrelated event ran a pass - that is the
+	// "Hornet goes back to normal during the basic attack" report. A cheap paced
+	// sweep re-checks the loaded collections a few times a second using the
+	// pictures already in memory (no disk access, no decoding), so a new or reset
+	// material gets the skin within a fraction of a second.
+	private const float SweepEvery = 0.25f;
+
+	private const float ListEvery = 0.5f;
+
+	private static float nextSweep;
+
+	private static float nextList;
+
+	private static tk2dSpriteCollectionData[] collections;
+
+	private static bool fast;
+
+	private static float lastFastLog = -100f;
+
+	private static int fastSkipped;
+
+	private static int sweepAt;
+
 	internal static int MaxCacheMb = 1500;
 
 	internal static bool Pending;
@@ -635,6 +662,7 @@ internal static class Engine
 	internal static void Request()
 	{
 		needApply = true;
+		nextList = 0f;
 	}
 
 	internal static void Tick(double budgetMs)
@@ -645,17 +673,85 @@ internal static class Engine
 			Drain();
 		}
 		bool wants = needApply || seenVersion != PackStore.Version || (loading.Count == 0 && (fresh || Pending));
-		if (!wants)
+		if (wants)
+		{
+			if (Plugin.Mobile && Pending && !MobileUtil.Due())
+			{
+				// [iOS r7] while pictures are still pending, the retry waits for the
+				// pace gate; otherwise the material scan would re-run every frame
+				return;
+			}
+			Apply(budgetMs);
+			nextSweep = Time.unscaledTime + SweepEvery;
+			return;
+		}
+		if (Plugin.Mobile)
+		{
+			Sweep();
+		}
+	}
+
+	/// Safety sweep: re-apply the skin to collections that appeared or were reset
+	/// while playing, using only pictures that are already in memory.
+	private static void Sweep()
+	{
+		if (PackStore.EnabledCount == 0 && recs.Count == 0)
 		{
 			return;
 		}
-		// [iOS r7] while pictures are still pending, retry only when the pace gate
-		// opens; otherwise the material scan would re-run on every single frame
-		if (Plugin.Mobile && Pending && !MobileUtil.Due())
+		float unscaledTime = Time.unscaledTime;
+		if (unscaledTime < nextSweep)
 		{
 			return;
 		}
-		Apply(budgetMs);
+		nextSweep = unscaledTime + SweepEvery;
+		ApplySweep();
+	}
+
+	private static void ApplySweep()
+	{
+		fastSkipped = 0;
+		Ctx ctx = new Ctx();
+		ctx.Sw = Stopwatch.StartNew();
+		ctx.Budget = 2.0;
+		fast = true;
+		try
+		{
+			Pass(ctx);
+			PurgeDead();
+			FlushGraveyard();
+		}
+		catch (Exception ex)
+		{
+			Plugin.Log.LogError("Exuvia: ошибка при проверке скинов: " + ex);
+		}
+		finally
+		{
+			fast = false;
+		}
+		if (ctx.Pending)
+		{
+			Pending = true;
+		}
+		float unscaledTime = Time.unscaledTime;
+		if (ctx.Applied > 0 && unscaledTime - lastFastLog >= 5f)
+		{
+			// the sweep can fire many times a second while the game resets textures;
+			// one line every few seconds is enough to follow it in a log
+			lastFastLog = unscaledTime;
+			Plugin.Log.LogInfo("Exuvia: скин возвращён на место: текстур " + ctx.Applied + ", " + ctx.Sw.ElapsedMilliseconds + " мс" + ((fastSkipped > 0) ? (", картинок не в памяти: " + fastSkipped) : ""));
+		}
+	}
+
+	private static tk2dSpriteCollectionData[] Collections()
+	{
+		float unscaledTime = Time.unscaledTime;
+		if (collections == null || unscaledTime >= nextList)
+		{
+			nextList = unscaledTime + ListEvery;
+			collections = Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>();
+		}
+		return collections;
 	}
 
 	private static void Kick(double budgetMs)
@@ -755,24 +851,57 @@ internal static class Engine
 
 	private static void Pass(Ctx ctx)
 	{
+		if (fast)
+		{
+			// [iOS r8] sweep: walk the cached collection list from where the last sweep
+			// stopped, so a big scene is covered over a few sweeps without ever costing
+			// more than the small budget
+			tk2dSpriteCollectionData[] cachedList = Collections();
+			if (cachedList == null || cachedList.Length == 0)
+			{
+				return;
+			}
+			int count = cachedList.Length;
+			int visited = 0;
+			while (visited < count)
+			{
+				if (visited > 0 && ctx.Sw.Elapsed.TotalMilliseconds > ctx.Budget)
+				{
+					ctx.OutOfBudget = true;
+					break;
+				}
+				ProcessCollection(cachedList[(sweepAt + visited) % count], ctx);
+				visited++;
+			}
+			sweepAt = (sweepAt + visited) % count;
+			return;
+		}
 		tk2dSpriteCollectionData[] array = Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>();
+		collections = array;
+		nextList = Time.unscaledTime + ListEvery;
 		foreach (tk2dSpriteCollectionData val in array)
 		{
 			if (Plugin.Mobile && ctx.OutOfBudget)
 			{
 				return;
 			}
-			if (!((UnityEngine.Object)(object)val == null))
-			{
-				string name = ((UnityEngine.Object)(object)val).name;
-				Material[] materials = val.materials;
-				Process(materials, name, ctx);
-				Material[] materialInsts = val.materialInsts;
-				if (materialInsts != null && materialInsts != materials)
-				{
-					Process(materialInsts, name, ctx);
-				}
-			}
+			ProcessCollection(val, ctx);
+		}
+	}
+
+	private static void ProcessCollection(tk2dSpriteCollectionData val, Ctx ctx)
+	{
+		if ((UnityEngine.Object)(object)val == null)
+		{
+			return;
+		}
+		string name = ((UnityEngine.Object)(object)val).name;
+		Material[] materials = val.materials;
+		Process(materials, name, ctx);
+		Material[] materialInsts = val.materialInsts;
+		if (materialInsts != null && materialInsts != materials)
+		{
+			Process(materialInsts, name, ctx);
 		}
 	}
 
@@ -784,8 +913,9 @@ internal static class Engine
 		}
 		foreach (Material material in mats)
 		{
-			if (Plugin.Mobile && ctx.OutOfBudget)
+			if (Plugin.Mobile && (ctx.OutOfBudget || (fast && ctx.Sw.Elapsed.TotalMilliseconds > ctx.Budget)))
 			{
+				ctx.OutOfBudget = true;
 				return;
 			}
 			if (material == null)
@@ -906,6 +1036,20 @@ internal static class Engine
 	private static Texture2D GetTexture(string path, string origName, Texture template, Ctx ctx, out bool later)
 	{
 		later = false;
+		if (fast)
+		{
+			// [iOS r8] the sweep only uses pictures that are already in memory: no disk
+			// access, no decoding, no allocations. Anything else is picked up by the
+			// next paced apply pass (which the caller requests via ctx.Pending).
+			if (cache.TryGetValue(path, out var cached) && cached.Tex != null)
+			{
+				cached.Used = Spare.Next();
+				return cached.Tex;
+			}
+			fastSkipped++;
+			later = true;
+			return null;
+		}
 		long length;
 		long ticks;
 		try
@@ -942,7 +1086,17 @@ internal static class Engine
 				texture2D = value.Tex;
 			}
 		}
+		if (fast)
+		{
+			fastSkipped++;
+			later = true;
+			return texture2D;
+		}
 		if (loading.ContainsKey(path) || (Background && !backgroundBroken && StartLoad(path, length, ticks, origName, template)))
+		{
+			later = true;
+			return texture2D;
+		}
 		{
 			later = true;
 			return texture2D;

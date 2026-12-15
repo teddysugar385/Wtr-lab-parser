@@ -1,10 +1,36 @@
-# Exuvia 1.1.3 for iOS (BepInEx 5) - build r7
+# Exuvia 1.1.3 for iOS (BepInEx 5) - build r8
 
 In-game skin switcher for Silksong, adapted for iOS BepInEx loaders.
 This build is the recovered Exuvia source, recompiled with the iOS
 compatibility patch on top of the mobile unlock.
 
-## What r7 fixes (this build)
+## What r8 fixes (this build)
+
+Hornet dropped back to her vanilla look for the duration of a basic
+attack and was skinned again the moment it ended (crest and weapon swaps
+behave the same way).
+
+Cause: on iPhone the loader gives no hook points for Unity's own setters,
+so the mod never learns about a `Material` the game touches by itself. The
+game creates sprite collections lazily while you play — your log shows them
+arriving one at a time (`Tools Cln`, `Hornet Cloakless Cln`,
+`Hornet CrestWeapon Scythe/Dagger/Drill Lance/Shaman … Cln`). Each new
+collection is vanilla, and nothing asked the mod to revisit it, so those
+frames rendered vanilla until some unrelated event ran an apply pass.
+
+r8 adds a cheap paced sweep: four times a second, 2 ms budget, walking the
+cached collection list where the last sweep stopped, and using **only
+pictures already in memory** — no disk access, no decoding. A collection
+that appeared or was reset gets the skin within a fraction of a second.
+The log shows it as:
+
+    Exuvia: скин возвращён на место: текстур N, M мс
+
+All r7 fixes stay (paced decode stream, no picture work at scene load,
+queued menu texture swaps, no slow previews on iPhone, 2048 px texture cap,
+background folder polling).
+
+## What r7 fixed (previous build)
 
 r6 made skin pictures decode with Unity's native decoder, but still one
 whole 4096x4096 atlas per frame on the main thread, and the per-scene
@@ -121,13 +147,13 @@ another in the background. Two numbers in that log explain everything:
 
        <app container>/Documents/BepInEx/plugins/Exuvia.dll
 
-2. Start the game. `LogOutput.log` must show the r7 marker:
+2. Start the game. `LogOutput.log` must show the r8 marker:
 
-       Exuvia [mobile]: build r7 — startup freeze fix. ...
+       Exuvia [mobile]: build r8 — skin drops out mid-action fix. ...
 
-   If you still see "build r6" (or older), the old DLL is still installed.
+   If you still see "build r7" (or older), the old DLL is still installed.
 
-## What to expect on the first r7 launch
+## What to expect on the first r8 launch
 
 - The app opens normally even though your skin is still enabled from
   before (its state persists in the config).
@@ -145,10 +171,10 @@ another in the background. Two numbers in that log explain everything:
 Send the `LogOutput.log` from game start to the first minute. The lines
 that matter now:
 
-    Exuvia [mobile]: build r6 — ...                        (build marker)
-    Exuvia [mobile]: background picture decode is switched to Unity's native decoder ...
-    Exuvia: <atlas name> 4096x4096, <N> ms (in the main thread)   (each skin picture, should be ~100-800 ms)
-    Exuvia: applied N, returned M, decoded PNG K ...               (per apply pass)
+    Exuvia [mobile]: build r8 — ...                        (build marker)
+    Exuvia: <atlas name> 2048x2048, <N> ms (в главном потоке) (each skin picture, ~100-800 ms)
+    Exuvia: применено N, возвращено M, расшифровано PNG K ...   (per apply pass)
+    Exuvia: скин возвращён на место: текстур N, M мс             (r8 safety sweep)
 
 A per-picture time in the thousands of ms would name the next bottleneck
 - that is the number to look at.
@@ -156,8 +182,8 @@ A per-picture time in the thousands of ms would name the next bottleneck
 ## Skins
 
 Skins live in `<app container>/Documents/BepInEx/Skins` (the mod logs
-the exact folder at startup; the folder is watched every 3 s, so you can
-drop packs in while the game runs). Customizer packs go in
-`Documents/Mods/Customizer`. The skins screen is a native game-styled
-screen: tap a pack to enable it, tap Back to return, drag the list
-up/down to scroll.
+the exact folder at startup; the folder is watched every 5 s in the
+background, so you can drop packs in while the game runs). Customizer
+packs go in `Documents/Mods/Customizer`. The skins screen is a native
+game-styled screen: tap a pack to enable it, tap Back to return, drag the
+list up/down to scroll.
