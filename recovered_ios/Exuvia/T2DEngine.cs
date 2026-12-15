@@ -285,7 +285,7 @@ internal static class T2DEngine
                                         sliceImg = UnityEngine.Object.FindObjectsByType<Image>(FindObjectsInactive.Include, FindObjectsSortMode.None);
                                         sliceAt = 0;
                                 }
-                                Slice((budgetMs >= 1000000.0) ? int.MaxValue : 400);
+                                Slice((budgetMs >= 1000000.0) ? int.MaxValue : (Plugin.Mobile ? 100 : 400));
                                 if (budgetMs >= 1000000.0 && pendingDecodes > 0 && !Plugin.Mobile)
                                 {
                                         WaitDecodes();
@@ -692,6 +692,11 @@ internal static class T2DEngine
                         later = true;
                         return null;
                 }
+                if (!MobileUtil.Due())
+                {
+                        later = true;
+                        return null;
+                }
                 if (value != null && value.T != null)
                 {
                         UnityEngine.Object.Destroy(value.T);
@@ -710,6 +715,11 @@ internal static class T2DEngine
                                 value.Failed = true;
                                 Plugin.Log.LogWarning("Exuvia: T2D: не читается " + file.Path);
                                 return null;
+                        }
+                        if (Plugin.Mobile)
+                        {
+                                texture2D = MobileUtil.Cap(texture2D);
+                                MobileUtil.Paid();
                         }
                         texture2D.name = "Exuvia T2D " + file.Key;
                         texture2D.hideFlags = HideFlags.HideAndDontSave;

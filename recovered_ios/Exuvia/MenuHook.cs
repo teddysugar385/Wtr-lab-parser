@@ -316,7 +316,7 @@ internal static class MenuHook
                 // 2) look for an active pause screen we have not met yet (throttled)
                 if (Time.unscaledTime >= pauseScanAt)
                 {
-                        pauseScanAt = Time.unscaledTime + 2f;
+                        pauseScanAt = Time.unscaledTime + (Plugin.Mobile ? 5f : 2f);
                         MenuScreen menuScreen = ScanPauseScreens(fieldScreen);
                         if (ScreenAlive(menuScreen))
                         {
@@ -748,7 +748,7 @@ internal static class MenuHook
                                 float unscaledTime2 = Time.unscaledTime;
                                 if (unscaledTime2 >= uiNextScan)
                                 {
-                                        uiNextScan = unscaledTime2 + 1.5f;
+                                        uiNextScan = unscaledTime2 + (Plugin.Mobile ? 5f : 1.5f);
                                         UIManager uIManager4 = ScanForUi();
                                         if (uIManager4 != null && (UnityEngine.Object)(object)uIManager4 != null && UiActive(uIManager4) && !ReferenceEquals(uIManager4, uIManager))
                                         {
@@ -760,7 +760,7 @@ internal static class MenuHook
                         float unscaledTime = Time.unscaledTime;
                         if (unscaledTime >= uiNextScan)
                         {
-                                uiNextScan = unscaledTime + 1.5f;
+                                uiNextScan = unscaledTime + (Plugin.Mobile ? 5f : 1.5f);
                                 UIManager uIManager2 = ScanForUi();
                                 if (uIManager2 != null)
                                 {

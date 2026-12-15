@@ -169,6 +169,18 @@ internal static class T2D
 
         private static Type cached;
 
+        // [iOS r7] menu/UI texture swaps are queued on mobile and decoded one at
+        // a time with a pause between them (see MobileUtil); decoding them inline
+        // during the scene scan froze the game for seconds at a time
+        private sealed class PendingSwap
+        {
+                internal Saved Backup;
+
+                internal FileRec Rec;
+        }
+
+        private static readonly List<PendingSwap> pendingSwaps = new List<PendingSwap>();
+
         internal static bool Own => own;
 
         internal static bool CanRestore
@@ -1089,11 +1101,44 @@ internal static class T2D
                                 SwapCount++;
                                 SwapMs += stopwatch.Elapsed.TotalMilliseconds;
                                 batchOld++;
+                                MobileUtil.Paid(0.2f);
                         }
                 }
                 catch (Exception ex)
                 {
                         Plugin.Log.LogWarning("Exuvia: текстура " + ((backup.Tex != null) ? backup.Tex.name : "?") + " не подменилась: " + ex.Message);
+                }
+        }
+
+        private static void QueueSwap(Saved backup, FileRec rec)
+        {
+                for (int i = 0; i < pendingSwaps.Count; i++)
+                {
+                        PendingSwap pendingSwap = pendingSwaps[i];
+                        if (pendingSwap.Backup == backup)
+                        {
+                                pendingSwap.Rec = rec;
+                                return;
+                        }
+                }
+                PendingSwap item = new PendingSwap();
+                item.Backup = backup;
+                item.Rec = rec;
+                pendingSwaps.Add(item);
+        }
+
+        private static void ProcessPending()
+        {
+                if (pendingSwaps.Count == 0 || !MobileUtil.Due())
+                {
+                        return;
+                }
+                PendingSwap item = pendingSwaps[0];
+                pendingSwaps.RemoveAt(0);
+                if (item.Backup != null && item.Backup.Tex != null && item.Rec != null)
+                {
+                        OldSwap(item.Backup, item.Rec.Path, item.Rec.Len, item.Rec.Ticks);
+                        MobileUtil.Paid(0.2f);
                 }
         }
 
@@ -1121,6 +1166,10 @@ internal static class T2D
                         {
                                 scan = null;
                         }
+                }
+                if (Plugin.Mobile)
+                {
+                        ProcessPending();
                 }
                 if (copiesLoading == 0 && transfers.Count == 0 && batchClock == null)
                 {
@@ -1354,7 +1403,20 @@ internal static class T2D
                         }
                         if (value3 != null)
                         {
-                                if (!Fast || fastBroken || !FastSwap(value3, value2))
+                                if (!Fast || fastBroken)
+                                {
+                                        if (Plugin.Mobile)
+                                        {
+                                                replacedIds.Add(instanceID);
+                                                if (value3.ShownPath == null || !string.Equals(value3.ShownPath, value2.Path, StringComparison.OrdinalIgnoreCase) || value3.ShownLen != value2.Len || value3.ShownTicks != value2.Ticks)
+                                                {
+                                                        QueueSwap(value3, value2);
+                                                }
+                                                return;
+                                        }
+                                        OldSwap(value3, value2.Path, value2.Len, value2.Ticks);
+                                }
+                                else if (!FastSwap(value3, value2))
                                 {
                                         OldSwap(value3, value2.Path, value2.Len, value2.Ticks);
                                 }
@@ -1394,6 +1456,15 @@ internal static class T2D
 
         private static void ScanAll()
         {
+                if (Plugin.Mobile)
+                {
+                        // [iOS r7] never walk every loaded Texture2D in one frame on mobile;
+                        // OwnScanTick takes the snapshot and handles it in 0.5 ms slices
+                        scan = null;
+                        snapshotAt = -100f;
+                        nextScanTick = 0f;
+                        return;
+                }
                 Texture2D[] array = Resources.FindObjectsOfTypeAll<Texture2D>();
                 for (int i = 0; i < array.Length; i++)
                 {
@@ -1431,7 +1502,7 @@ internal static class T2D
                 nextScanTick = unscaledTime + 0.5f;
                 if (scan == null)
                 {
-                        if (unscaledTime - snapshotAt < 3f)
+                        if (unscaledTime - snapshotAt < (Plugin.Mobile ? 8f : 3f))
                         {
                                 return;
                         }

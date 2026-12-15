@@ -116,7 +116,7 @@ public sealed class Plugin : BaseUnityPlugin
                         T2D.OwnForced = true;
                         Log.LogInfo("Exuvia [mobile]: dataPath=" + Application.dataPath + ", persistentDataPath=" + Application.persistentDataPath);
                         Log.LogInfo("Exuvia [mobile]: BepInEx root=" + Paths.BepInExRootPath + ", game root=" + Paths.GameRootPath + ", plugins=" + Paths.PluginPath);
-                        Log.LogInfo("Exuvia [mobile]: build r6 — the two real blockers found in your log. (1) Startup freeze: with a skin enabled, every scene load blocked the game for up to 30 s waiting for skin pictures (Engine.WaitAll; your log: scene load took 30085 ms). Scene loads now never wait; pictures apply as they become ready. (2) The skin 'never loading': your log shows one 4096x4096 atlas taking 63714 ms to decode in the background - the iOS loader runs the mod without a JIT, so the mod's own PNG decoder is ~50x slower there than on PC, and a whole skin needed ~3 minutes. Skin pictures are now decoded by Unity's own native decoder instead, at most one picture per frame: the skin appears within seconds and the game stays responsive. The skins screen shows «Loading textures X/Y» while it works.");
+                        Log.LogInfo("Exuvia [mobile]: build r7 — startup freeze fix. r6 decoded skin pictures natively but one per frame, so a big skin was a chain of multi-hundred-ms main-thread hitches, and the scene sweep still decoded every menu texture inline right after each scene load. r7: (1) all main-thread decodes go through one pace gate - one picture, then a quiet gap (MobileUtil); (2) scene loads do no picture work at all on mobile; (3) menu texture swaps are queued and decoded one at a time; (4) previews no longer run the slow pure-C# decoder on iPhone; (5) skin textures larger than 2048 px are scaled down on the GPU (4x less memory, a 1.1 GB skin becomes ~0.3 GB) and no video-memory reserve is kept for disabled skins.");
                 }
                 Stopwatch stopwatch = Stopwatch.StartNew();
                 MoveFromOldName();
@@ -352,9 +352,15 @@ public sealed class Plugin : BaseUnityPlugin
 
         internal static int AutoSpareMb(int vramMb, int ramMb)
         {
+                if (Mobile)
+                {
+                        // [iOS r7] phones share RAM with the GPU and jetsam-kill apps;
+                        // keep no video-memory reserve for recently disabled skins
+                        return 0;
+                }
                 if (vramMb <= 0)
                 {
-                        return Mobile ? 128 : 512;
+                        return 512;
                 }
                 if (vramMb < 3000)
                 {
@@ -364,10 +370,6 @@ public sealed class Plugin : BaseUnityPlugin
                 if (ramMb > 0)
                 {
                         a = Mathf.Min(a, ramMb / 8);
-                }
-                if (Mobile)
-                {
-                        a = Mathf.Min(a, 256);
                 }
                 return Mathf.Max(a, 0);
         }
@@ -503,21 +505,30 @@ public sealed class Plugin : BaseUnityPlugin
                 T2D.Prune();
                 T2D.Rescan();
                 VideoHook.OnSceneLoaded();
-                // [iOS r6] desktop decodes are fast, so it waits for everything at
-                // scene load (MaxValue); on iPhone that wait was the app-freezing
-                // 30 s block (Engine.WaitAll) + 10 s more (T2DEngine.WaitDecodes).
-                // Scene loads now do a few ms of work; the per-frame ticks finish
-                // the rest, one picture at a time.
-                double loadBudget = (Mobile ? 8.0 : double.MaxValue);
-                Engine.Apply(loadBudget);
-                SpriteEngine.Request();
-                SpriteEngine.Tick(loadBudget);
-                SpriteEngine.Tick(0.0);
-                T2DEngine.OnSceneLoaded();
-                T2DEngine.Tick(loadBudget);
-                TextEngine.Request();
-                SoundEngine.Request();
-                RecolorEngine.Request();
+                // [iOS r7] a scene load does no picture work at all on mobile: everything
+                // is requested and the paced per-frame ticks apply it. Desktop keeps the
+                // synchronous scene-load path (fast with JIT + background decode).
+                if (Mobile)
+                {
+                        Engine.Request();
+                        SpriteEngine.Request();
+                        T2DEngine.OnSceneLoaded();
+                        TextEngine.Request();
+                        SoundEngine.Request();
+                        RecolorEngine.Request();
+                }
+                else
+                {
+                        Engine.Apply(double.MaxValue);
+                        SpriteEngine.Request();
+                        SpriteEngine.Tick(double.MaxValue);
+                        SpriteEngine.Tick(0.0);
+                        T2DEngine.OnSceneLoaded();
+                        T2DEngine.Tick(double.MaxValue);
+                        TextEngine.Request();
+                        SoundEngine.Request();
+                        RecolorEngine.Request();
+                }
                 float unscaledTime = Time.unscaledTime;
                 again1 = unscaledTime + 0.6f;
                 again2 = unscaledTime + 2.5f;

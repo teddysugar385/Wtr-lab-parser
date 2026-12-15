@@ -99,6 +99,13 @@ internal static class Preview
 				}
 			}
 		}
+		if (Plugin.Mobile)
+		{
+			// [iOS r7] no Hornet thumbnail generated from the skin atlas on mobile:
+			// Thumb.Make runs the mod's own PNG decoder on a background thread, which
+			// is ~50x slower without a JIT and would burn a phone core for minutes
+			return;
+		}
 		bool crop;
 		string source = Thumb.PickSource(dir, stitch, out crop);
 		if (source == null)

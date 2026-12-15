@@ -1,0 +1,140 @@
+name: Build iOS mod and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Fetch Unity reference assemblies and original Exuvia metadata
+        run: |
+          set -euo pipefail
+          mkdir -p build/refs build/orig
+
+          # Unity 2021.3 reference modules (compile-time only; nothing is shipped)
+          curl -fsSL -o /tmp/unity.nupkg https://api.nuget.org/v3-flatcontainer/unityengine.modules/2021.3.33/unityengine.modules.2021.3.33.nupkg
+          rm -rf /tmp/unity && mkdir -p /tmp/unity
+          unzip -q /tmp/unity.nupkg -d /tmp/unity
+          echo "== UnityEngine.Modules package dlls =="
+          find /tmp/unity -name '*.dll' | sort
+          CORE=$(find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort | grep -E 'netstandard2\.1' | head -n1 || true)
+          if [ -z "$CORE" ]; then
+            CORE=$(find /tmp/unity -name 'UnityEngine.CoreModule.dll' | sort | head -n1 || true)
+          fi
+          test -n "$CORE"
+          UDIR=$(dirname "$CORE")
+          echo "Using Unity reference dir: $UDIR"
+          cp "$UDIR"/*.dll build/refs/
+          echo "== refs =="
+          ls -1 build/refs
+
+          # Original Exuvia 1.1.3 package: only used to read its metadata for
+          # generating compile-time stubs of the game assemblies.
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/exuvia.zip "https://thunderstore.io/package/download/Sova89/Exuvia/1.1.3/"
+          rm -rf /tmp/exuvia && mkdir -p /tmp/exuvia
+          unzip -q /tmp/exuvia.zip -d /tmp/exuvia
+          echo "== Exuvia package files =="
+          find /tmp/exuvia -type f | sort
+          ORIG=$(find /tmp/exuvia -name 'Exuvia.dll' | head -n1 || true)
+          test -n "$ORIG"
+          cp "$ORIG" build/orig/Exuvia.orig.dll
+          ls -l build/orig/Exuvia.orig.dll
+
+      - name: Generate reference props
+        run: |
+          set -euo pipefail
+          {
+            echo '<Project>'
+            echo '  <PropertyGroup><RefsDir>$(MSBuildThisFileDirectory)refs/</RefsDir></PropertyGroup>'
+            echo '  <ItemGroup>'
+            for f in build/refs/*.dll; do
+              n=$(basename "$f" .dll)
+              echo "    <Reference Include=\"$n\"><HintPath>\$(RefsDir)$n.dll</HintPath><Private>false</Private></Reference>"
+            done
+            echo '  </ItemGroup>'
+            echo '</Project>'
+          } > build/Directory.Build.props
+          cat build/Directory.Build.props
+
+      - name: Generate game assembly stubs
+        run: |
+          set -euo pipefail
+          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- build/orig/Exuvia.orig.dll build/stubs build/GameStubs.props
+
+      - name: Build Exuvia.dll
+        run: |
+          set -euo pipefail
+          dotnet build build/Exuvia.csproj -c Release -v:minimal
+          test -f out/Exuvia.dll
+          ls -l out/Exuvia.dll
+          grep -a -o "build r7" out/Exuvia.dll | head -n1
+
+      - name: Package release
+        run: |
+          set -euo pipefail
+          rm -rf dist && mkdir -p dist/package/BepInEx/plugins
+          cp out/Exuvia.dll dist/package/BepInEx/plugins/Exuvia.dll
+          cp recovered_ios/README-iOS.md dist/package/README-iOS.md
+          cp recovered_ios/IOS-PATCH.md dist/package/IOS-PATCH.md
+          (cd dist/package && zip -qr ../Exuvia-iOS-r7.zip .)
+          ls -l dist/Exuvia-iOS-r7.zip
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Exuvia-iOS-r7
+          path: |
+            out/Exuvia.dll
+            dist/Exuvia-iOS-r7.zip
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: Exuvia-iOS-r7
+          path: dist
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ls -lR dist
+          ZIP=$(find dist -name 'Exuvia-iOS-r7.zip' | head -n1)
+          test -n "$ZIP"
+          TAG="v1.1.3-ios-r7"
+          NOTES=$(cat <<'EOF'
+          Exuvia 1.1.3 for iOS BepInEx 5 — build r7.
+
+          Fixes the r6 startup freeze and the skin not loading:
+          - Skin/menu picture decodes on iPhone are paced: one picture, then a quiet gap; scene loads do no picture work.
+          - Menu texture swaps are queued and decoded one at a time.
+          - Previews no longer decode whole skin atlases with the slow pure-C# decoder.
+          - Skin textures above 2048 px are scaled down on the GPU (4x less memory) and no reserve is kept for disabled skins.
+          - Hot-reload folder polling runs on a background thread.
+
+          Install: replace the old DLL with BepInEx/plugins/Exuvia.dll (inside the zip). Log must show "Exuvia [mobile]: build r7".
+          EOF
+          )
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY" --title "Exuvia iOS r7 (1.1.3)" --notes "$NOTES"
+          fi

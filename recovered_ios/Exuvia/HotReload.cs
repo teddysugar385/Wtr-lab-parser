@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 
 namespace Exuvia;
@@ -22,7 +23,9 @@ internal static class HotReload
 
 	private static string snapshot;
 
-	private static int pollEntries;
+	private static volatile bool pollBusy;
+
+	private static volatile string pollPending;
 
 	private static string root = "";
 
@@ -43,9 +46,13 @@ internal static class HotReload
 		if (Plugin.Mobile)
 		{
 			// [patch] iOS: FileSystemWatcher is unreliable on mobile Mono runtimes - poll the folder instead.
+			// [iOS r7] the snapshot is built on a background thread (no disk scans on the main thread)
 			polling = true;
-			snapshot = Snapshot();
-			Plugin.Log.LogInfo("Exuvia [mobile]: watching the Skins folder by polling every 3 s (FileSystemWatcher is unreliable on iOS)");
+			snapshot = null;
+			nextPoll = 0f;
+			pollBusy = false;
+			pollPending = null;
+			Plugin.Log.LogInfo("Exuvia [mobile]: watching the Skins folder every 5 s in the background (no main-thread disk scans)");
 			return;
 		}
 		try
@@ -70,7 +77,10 @@ internal static class HotReload
 			watcher = null;
 			// [patch] fall back to polling instead of giving up hot reload entirely.
 			polling = true;
-			snapshot = Snapshot();
+			snapshot = null;
+			nextPoll = 0f;
+			pollBusy = false;
+			pollPending = null;
 			Plugin.Log.LogWarning("Exuvia: слежка за папкой Skins не запустилась (" + ex.Message + ") — включил проверку папки раз в несколько секунд");
 		}
 	}
@@ -146,15 +156,46 @@ internal static class HotReload
 
 	internal static void Tick()
 	{
-		if (polling && Time.realtimeSinceStartup >= nextPoll)
+		if (polling)
 		{
-			nextPoll = Time.realtimeSinceStartup + PollSeconds;
-			string text = Snapshot();
-			if (snapshot != null && text != snapshot)
+			// [iOS r7] the folder snapshot runs on a background thread; the main
+			// thread only collects its result and compares it
+			if (pollPending != null)
 			{
-				Touch();
+				string text = pollPending;
+				pollPending = null;
+				if (snapshot == null)
+				{
+					snapshot = text;
+				}
+				else if (text != snapshot)
+				{
+					snapshot = text;
+					Touch();
+				}
 			}
-			snapshot = text;
+			if (!pollBusy && Time.realtimeSinceStartup >= nextPoll)
+			{
+				nextPoll = Time.realtimeSinceStartup + (Plugin.Mobile ? 5f : 3f);
+				pollBusy = true;
+				string rootCopy = root;
+				Thread thread = new Thread(delegate
+				{
+					string text2 = "";
+					try
+					{
+						text2 = SnapshotOf(rootCopy);
+					}
+					catch (Exception)
+					{
+					}
+					pollPending = text2;
+					pollBusy = false;
+				});
+				thread.IsBackground = true;
+				thread.Name = "Exuvia watch";
+				thread.Start();
+			}
 		}
 		if (!dirty || (double)(DateTime.UtcNow.Ticks - lastEvent) / 10000000.0 < 0.800000011920929)
 		{
@@ -181,13 +222,13 @@ internal static class HotReload
 	}
 
 	// [patch] iOS: snapshot of the skins folder used by the polling fallback.
-	private static string Snapshot()
+	private static string SnapshotOf(string rootDir)
 	{
 		try
 		{
 			StringBuilder stringBuilder = new StringBuilder(8192);
-			pollEntries = 0;
-			AppendDir(stringBuilder, root, 0);
+			int entries = 0;
+			AppendDir(stringBuilder, rootDir, 0, ref entries);
 			return stringBuilder.ToString();
 		}
 		catch (Exception)
@@ -196,16 +237,16 @@ internal static class HotReload
 		}
 	}
 
-	private static void AppendDir(StringBuilder sb, string dir, int depth)
+	private static void AppendDir(StringBuilder sb, string dir, int depth, ref int entries)
 	{
-		if (depth > 2 || pollEntries >= PollEntryLimit)
+		if (depth > 2 || entries >= PollEntryLimit)
 		{
 			return;
 		}
 		string[] directories = Directory.GetDirectories(dir);
 		foreach (string text in directories)
 		{
-			if (pollEntries >= PollEntryLimit)
+			if (entries >= PollEntryLimit)
 			{
 				return;
 			}
@@ -214,9 +255,9 @@ internal static class HotReload
 			{
 				continue;
 			}
-			pollEntries++;
+			entries++;
 			sb.Append(fileName).Append('|').Append(Directory.GetLastWriteTimeUtc(text).Ticks).Append(';');
-			AppendDir(sb, text, depth + 1);
+			AppendDir(sb, text, depth + 1, ref entries);
 		}
 		string[] files = Directory.GetFiles(dir);
 		foreach (string text2 in files)
@@ -228,7 +269,7 @@ internal static class HotReload
 				continue;
 			}
 			FileInfo fileInfo = new FileInfo(text2);
-			pollEntries++;
+			entries++;
 			sb.Append(fileName2).Append('|').Append(fileInfo.Length).Append('|').Append(fileInfo.LastWriteTimeUtc.Ticks).Append(';');
 		}
 	}

@@ -644,10 +644,18 @@ internal static class Engine
 			Kick(4.0);
 			Drain();
 		}
-		if (needApply || seenVersion != PackStore.Version || (loading.Count == 0 && (fresh || Pending)))
+		bool wants = needApply || seenVersion != PackStore.Version || (loading.Count == 0 && (fresh || Pending));
+		if (!wants)
 		{
-			Apply(budgetMs);
+			return;
 		}
+		// [iOS r7] while pictures are still pending, retry only when the pace gate
+		// opens; otherwise the material scan would re-run on every single frame
+		if (Plugin.Mobile && Pending && !MobileUtil.Due())
+		{
+			return;
+		}
+		Apply(budgetMs);
 	}
 
 	private static void Kick(double budgetMs)
@@ -750,6 +758,10 @@ internal static class Engine
 		tk2dSpriteCollectionData[] array = Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>();
 		foreach (tk2dSpriteCollectionData val in array)
 		{
+			if (Plugin.Mobile && ctx.OutOfBudget)
+			{
+				return;
+			}
 			if (!((UnityEngine.Object)(object)val == null))
 			{
 				string name = ((UnityEngine.Object)(object)val).name;
@@ -772,6 +784,10 @@ internal static class Engine
 		}
 		foreach (Material material in mats)
 		{
+			if (Plugin.Mobile && ctx.OutOfBudget)
+			{
+				return;
+			}
 			if (material == null)
 			{
 				continue;
@@ -936,6 +952,12 @@ internal static class Engine
 			later = true;
 			return texture2D;
 		}
+		// [iOS r7] one heavy picture at a time on mobile, with a quiet gap after each
+		if (!MobileUtil.Due())
+		{
+			later = true;
+			return texture2D;
+		}
 		return DecodeSync(path, length, ticks, origName, template, texture2D, ctx);
 	}
 
@@ -984,6 +1006,11 @@ internal static class Engine
 		if (stale != null)
 		{
 			graveyard.Add(stale);
+		}
+		if (Plugin.Mobile)
+		{
+			texture2D = MobileUtil.Cap(texture2D);
+			MobileUtil.Paid();
 		}
 		Dress(texture2D, origName, template);
 		cached.Tex = texture2D;

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Exuvia</AssemblyName>
+    <RootNamespace>Exuvia</RootNamespace>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DebugType>none</DebugType>
+    <Nullable>annotations</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0169;CS0414;CS0649;CS0067;CS0108;CS0114;CS0618;CS8632;CS0219;CS0162</NoWarn>
+    <OutputPath>..\out\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\recovered_ios\Exuvia\*.cs" />
+    <Compile Include="..\recovered_ios\Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="stubs-src\BepInEx\BepInEx.csproj" />
+    <ProjectReference Include="stubs-src\0Harmony\0Harmony.csproj" />
+    <ProjectReference Include="stubs-src\Newtonsoft.Json\Newtonsoft.Json.csproj" />
+  </ItemGroup>
+
+  <Import Project="GameStubs.props" Condition="Exists('GameStubs.props')" />
+
+</Project>
