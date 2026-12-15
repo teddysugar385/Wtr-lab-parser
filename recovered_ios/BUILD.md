@@ -1,47 +1,64 @@
 # Building the iOS-adapted Exuvia.dll
 
-This build was produced WITHOUT the real game assemblies (they are not
-redistributable). Instead, compile-time **stub assemblies** for
-`Assembly-CSharp`, `TeamCherry.TK2D`, `TeamCherry.Localization` and
-`BepInEx` were generated mechanically from the metadata of the ORIGINAL
-`Exuvia.dll` (its TypeRef/MemberRef tables record the exact game API
-surface the mod uses, with exact signatures). The compiled plugin
-references those assemblies by simple name only and resolves against the
-REAL assemblies on the device.
+This project builds `Exuvia.dll` from source on GitHub Actions, with **no
+game assemblies needed on your machine**. The workflow is
+`.github/workflows/build.yml`; every push to `main` builds the DLL and
+attaches it to the release `v1.1.3-ios-r7`.
 
-The delivered `Exuvia.dll` was verified against the original:
+## How it builds without the game's DLLs
 
-- identical assembly reference set (20 assemblies);
-- every one of the original's 1317 unique member references present with
-  the same declaring type, name and signature;
-- all 104 original types present; additions are exactly the iOS patch
-  (`Plugin.Mobile`, `T2D.OwnForced`, `HotReload` polling);
-- `BepInPlugin("sova.exuvia", "Exuvia", "1.1.3")` unchanged.
+`Assembly-CSharp.dll`, `TeamCherry.TK2D.dll` and
+`TeamCherry.Localization.dll` are not redistributable and are not in this
+repository. Instead the build re-creates **compile-time stub assemblies**
+for them, generated mechanically from the metadata of the original
+`Exuvia.dll` (v1.1.3, downloaded from Thunderstore at build time — only its
+TypeRef/MemberRef tables are read, nothing from it is redistributed).
+
+`tools/StubGen` reads the original assembly and writes, into `build/stubs/`:
+
+- one project per referenced game assembly, with every type the mod touches
+  and every member signature it calls;
+- `build/GameStubs.props`, which `build/Exuvia.csproj` imports.
+
+The compiled plugin references those stubs by simple name only and binds
+to the real assemblies on the device, exactly like the original.
+
+Other reference assemblies the build fetches:
+
+| Assembly | Source |
+|---|---|
+| UnityEngine modules | NuGet `UnityEngine.Modules` 2021.3.33 (reference only) |
+| UnityEngine.UI | NuGet `Unity3D.UnityEngine.UI` 2018.3.5.1 (reference only) |
+| BepInEx 5.4.23.2 | `build/stubs-src/BepInEx` (hand-written stub, real API shapes and version) |
+| 0Harmony 2.9.0 (HarmonyX) | `build/stubs-src/0Harmony` (hand-written stub) |
+| Newtonsoft.Json 13 | `build/stubs-src/Newtonsoft.Json` (hand-written stub) |
+
+The workflow fails the build if the produced `Exuvia.dll` does not carry
+the r7 log marker or if its assembly reference versions drift from the
+original's (`0Harmony 2.9.0.0`, `BepInEx 5.4.23.2`,
+`Newtonsoft.Json 13.0.0.0`, `UnityEngine.UI 1.0.0.0`).
 
 ## Reproducing the build
 
-1. .NET SDK 8 (`dotnet --version` >= 8), Python 3 with `dnfile` + `dncil`.
-2. Reference assemblies for everything except the three game DLLs and
-   BepInEx: Unity 2021.3+ modules, `0Harmony.dll`, `Newtonsoft.Json.dll`
-   (the set the original Exuvia.dll names in its metadata).
-3. Generate the stubs (reads `extracted/Exuvia.dll`):
+1. .NET SDK 8 (`dotnet --version` >= 8), or just push to `main`.
+2. Put the original `Exuvia.dll` at `build/orig/Exuvia.orig.dll` and the
+   Unity reference DLLs at `build/refs/` (the workflow does this
+   automatically; see its "Fetch …" step for the exact URLs).
+3. Generate the stubs, then build:
 
-       python3 scripts/gen_stubs.py      # writes exuvia_work/stubs/gen/
+       dotnet run --project tools/StubGen/StubGen.csproj -c Release -- \
+           build/orig/Exuvia.orig.dll build/stubs build/GameStubs.props
+       dotnet build build/Exuvia.csproj -c Release
 
-   Manual corrections live in `exuvia_work/stubs/overrides.json`
-   (enum kinds, inheritance edges such as MenuButton -> MenuSelectable
-   -> Selectable, tk2d component bases, `params` arrays, param names).
+   The result is `out/Exuvia.dll`.
 
-4. Build the four stubs, then the plugin:
+If you prefer, you can compile against the real assemblies from your own
+game/IPA: drop them in `build/refs/` in place of the stubs. The plugin
+source needs no changes either way (`recovered_ios/Exuvia/*.cs` is the
+source the build compiles).
 
-       dotnet build stubs/<Name>/<Name>.csproj -c Release   (x4)
-       dotnet build build_ios/Exuvia.csproj -c Release
+## Local desktop project
 
-5. Verify (optional but recommended):
-
-       python3 scripts/verify_build.py
-
-If you prefer, you can also compile against the real assemblies from
-your own game/IPA: replace the four stub references in
-`build_ios/Exuvia.csproj` with `<app>/Data/Managed/...dll` hints and
-drop the `BepInEx` stub. The source needs no changes either way.
+`recovered_ios/Exuvia.csproj` is the author's original project file. It
+expects a Windows Silksong install with BepInEx (`GameDir`). It is kept for
+reference; the CI uses `build/Exuvia.csproj` instead.
