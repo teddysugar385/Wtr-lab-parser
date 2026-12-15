@@ -91,7 +91,9 @@ jobs:
       - name: Generate game assembly stubs
         run: |
           set -euo pipefail
-          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- build/orig/Exuvia.orig.dll build/stubs build/GameStubs.props
+          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- build/orig/Exuvia.orig.dll build/stubs build/GameStubs.props | tee /tmp/stubgen.log
+          echo "== original Exuvia assembly references =="
+          grep '\[StubGen\] ref' /tmp/stubgen.log || true
 
       - name: Build Exuvia.dll
         run: |

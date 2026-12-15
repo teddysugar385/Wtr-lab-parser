@@ -179,7 +179,7 @@ internal static class HotReload
 				nextPoll = Time.realtimeSinceStartup + (Plugin.Mobile ? 5f : 3f);
 				pollBusy = true;
 				string rootCopy = root;
-				Thread thread = new Thread(delegate
+				Thread thread = new Thread((ThreadStart)delegate
 				{
 					string text2 = "";
 					try

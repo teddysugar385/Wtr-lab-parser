@@ -141,6 +141,10 @@ namespace BepInEx.Configuration
 
 	public class ConfigFile
 	{
+		public void Reload()
+		{
+		}
+
 		public ConfigEntry<T> Bind<T>(string section, string key, T defaultValue, string description = null)
 		{
 			return new ConfigEntry<T>();

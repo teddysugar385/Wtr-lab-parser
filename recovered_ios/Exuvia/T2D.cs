@@ -177,6 +177,8 @@ internal static class T2D
                 internal Saved Backup;
 
                 internal FileRec Rec;
+
+                internal bool HasRec;
         }
 
         private static readonly List<PendingSwap> pendingSwaps = new List<PendingSwap>();
@@ -1118,12 +1120,14 @@ internal static class T2D
                         if (pendingSwap.Backup == backup)
                         {
                                 pendingSwap.Rec = rec;
+                                pendingSwap.HasRec = true;
                                 return;
                         }
                 }
                 PendingSwap item = new PendingSwap();
                 item.Backup = backup;
                 item.Rec = rec;
+                item.HasRec = true;
                 pendingSwaps.Add(item);
         }
 
@@ -1135,7 +1139,7 @@ internal static class T2D
                 }
                 PendingSwap item = pendingSwaps[0];
                 pendingSwaps.RemoveAt(0);
-                if (item.Backup != null && item.Backup.Tex != null && item.Rec != null)
+                if (item.Backup != null && item.Backup.Tex != null && item.HasRec)
                 {
                         OldSwap(item.Backup, item.Rec.Path, item.Rec.Len, item.Rec.Ticks);
                         MobileUtil.Paid(0.2f);
