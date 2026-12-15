@@ -17,7 +17,6 @@ internal sealed class PropInfo
 {
 	public string Name;
 	public string Type;
-	public bool IsStatic;
 	public bool HasGet;
 	public bool HasSet;
 	public int GetterParams;
@@ -113,6 +112,16 @@ internal static class Program
 
 	public static int Main(string[] args)
 	{
+		if (args.Length >= 2 && args[0] == "--refs")
+		{
+			ModuleDefinition built = AssemblyDefinition.ReadAssembly(args[1], new ReaderParameters { ReadSymbols = false, InMemory = true }).MainModule;
+			Console.WriteLine("== built assembly references ==");
+			foreach (AssemblyNameReference ar in built.AssemblyReferences)
+			{
+				Console.WriteLine(ar.Name + " v" + ar.Version);
+			}
+			return 0;
+		}
 		if (args.Length < 3)
 		{
 			Console.Error.WriteLine("usage: StubGen <original Exuvia.dll> <stub output dir> <GameStubs.props>");
@@ -567,11 +576,6 @@ internal static class Program
 			if (BaseOverrides.TryGetValue(e.FullPath, out string b))
 			{
 				e.BaseType = b;
-				TypeReference selfBase = null;
-				if (b.StartsWith("UnityEngine", StringComparison.Ordinal))
-				{
-					selfBase = null;
-				}
 			}
 			else
 			{

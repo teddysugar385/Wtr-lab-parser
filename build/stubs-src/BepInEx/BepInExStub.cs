@@ -34,15 +34,15 @@ namespace BepInEx
 
 	public static class Paths
 	{
-		public static string BepInExRootPath = "";
+		public static string BepInExRootPath { get; private set; }
 
-		public static string GameRootPath = "";
+		public static string GameRootPath { get; private set; }
 
-		public static string PluginPath = "";
+		public static string PluginPath { get; private set; }
 
-		public static string ConfigPath = "";
+		public static string ConfigPath { get; private set; }
 
-		public static string CachePath = "";
+		public static string CachePath { get; private set; }
 	}
 }
 
@@ -80,7 +80,7 @@ namespace BepInEx.Bootstrap
 
 	public static class Chainloader
 	{
-		public static System.Collections.Generic.Dictionary<string, PluginInfo> PluginInfos = new System.Collections.Generic.Dictionary<string, PluginInfo>();
+		public static System.Collections.Generic.Dictionary<string, PluginInfo> PluginInfos { get; } = new System.Collections.Generic.Dictionary<string, PluginInfo>();
 	}
 }
 
@@ -117,12 +117,12 @@ namespace BepInEx.Configuration
 
 	public class ConfigDescription
 	{
-		public ConfigDescription(string description, AcceptableValueBase acceptableValues = null)
+		public ConfigDescription(string description, AcceptableValueBase acceptableValues = null, params object[] tags)
 		{
 		}
 	}
 
-	public class KeyboardShortcut
+	public struct KeyboardShortcut
 	{
 		public KeyboardShortcut(UnityEngine.KeyCode mainKey, params UnityEngine.KeyCode[] modifiers)
 		{

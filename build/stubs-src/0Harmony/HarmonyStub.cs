@@ -13,7 +13,7 @@ namespace HarmonyLib
 		{
 		}
 
-		public HarmonyMethod(Type type, string methodName)
+		public HarmonyMethod(Type methodType, string methodName, Type[] argumentTypes = null)
 		{
 		}
 	}
@@ -24,8 +24,9 @@ namespace HarmonyLib
 		{
 		}
 
-		public void Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod postfix = null)
+		public MethodInfo Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod postfix = null, HarmonyMethod transpiler = null, HarmonyMethod finalizer = null, HarmonyMethod ilmanipulator = null)
 		{
+			return null;
 		}
 	}
 

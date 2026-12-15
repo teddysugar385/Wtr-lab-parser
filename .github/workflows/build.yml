@@ -109,6 +109,7 @@ jobs:
           assert b'Exuvia' in data
           print('r7 marker present, DLL size', len(data))
           PY
+          dotnet run --project tools/StubGen/StubGen.csproj -c Release -- --refs out/Exuvia.dll
 
       - name: Package release
         run: |
