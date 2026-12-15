@@ -1428,6 +1428,13 @@ internal static class T2D
                                 replacedIds.Add(instanceID);
                                 return;
                         }
+                        // [iOS r7] no native backup was taken: this decodes straight into the
+                        // game's texture, so it waits for the pace gate and is simply retried on
+                        // the next sweep if the gate is closed (nothing is marked as not-ours)
+                        if (Plugin.Mobile && !MobileUtil.Due())
+                        {
+                                return;
+                        }
                         bool flag = false;
                         try
                         {
@@ -1440,6 +1447,7 @@ internal static class T2D
                         {
                                 replacedIds.Add(instanceID);
                                 SwapCount++;
+                                MobileUtil.Paid(0.2f);
                         }
                         else
                         {
